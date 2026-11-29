@@ -1255,7 +1255,7 @@ void LightStorage::update_light_buffers(
 			light_data.transmittance_bias = light->param[RSE::LIGHT_PARAM_TRANSMITTANCE_BIAS];
 			light_data.shadow_bias = light->param[RSE::LIGHT_PARAM_SHADOW_BIAS] * ((near_clip + 0.00001) / (0.025 + 0.00001));  // Scale z-bias by z-clip to keep it relatively consistent as precision changes.
 			if (type == RSE::LIGHT_SPOT)
-				light_data.shadow_bias *= light_data.soft_shadow_scale / 200.0;
+				light_data.shadow_bias /= 100.0;  // TODO(Stayd): Spotlights handle biasing differently than omnilights, should unify that.
 
 			Vector2i omni_offset;
 			const Rect2 rect = light_instance_get_shadow_atlas_rect(light_instance->self, p_shadow_atlas, omni_offset);
@@ -1269,19 +1269,12 @@ void LightStorage::update_light_buffers(
 				light_data.direction[1] = omni_offset.y * float(rect.size.height);
 			}
 
-			// Don't bother enabling PCSS if filter scale is 0.
 			light_data.soft_shadow_size = 0.0;
-			if (light_data.size > 0.0 && light_data.soft_shadow_scale > 0.0)
+			if (light_data.size > 0.0)
 			{
+				light_data.soft_shadow_size = light_data.size;
 				if (type == RSE::LIGHT_SPOT)
-				{
-					float half_np = near_clip * Math::tan(Math::deg_to_rad(spot_angle));
-					light_data.soft_shadow_size = (light_data.size * 0.5 / range) / (half_np / near_clip) * rect.size.width * 0.5;
-				}
-				else  // RSE::LIGHT_OMNI || RSE::LIGHT_AREA
-				{
-					light_data.soft_shadow_size = light_data.size * 0.5;
-				}
+					light_data.soft_shadow_size *= 0.5 / Math::tan(Math::deg_to_rad(spot_angle));  // Account for spotlight angle affecting projected UV scale.
 			}
 		}
 
