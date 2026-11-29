@@ -401,13 +401,7 @@ void light_compute (
 
 
 #ifndef SHADOWS_DISABLED
-// Interleaved Gradient Noise
-// https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare
-float quick_hash (vec2 pos)
-{
-	const vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
-	return fract(magic.z * fract(dot(pos, magic.xy)));
-}
+#include "hash_inc.glsl"
 
 /// Sample directional light shadows with Percentage-Closer filtering.
 float get_shadows_directional_pcf (
@@ -419,7 +413,7 @@ float get_shadows_directional_pcf (
 
 	mat2 disk_rotation;
 	{
-		float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
+		float r = hash_interleaved_r2(gl_FragCoord.xy, taa_frame_count * 5.588238) * 2.0 * M_PI;
 		float sr = sin(r), cr = cos(r);
 		disk_rotation = mat2(vec2(cr, -sr), vec2(sr, cr));
 	}
@@ -440,7 +434,7 @@ float get_shadows_directional_pcss (
 {
 	mat2 disk_rotation;
 	{
-		float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
+		float r = hash_interleaved_r2(gl_FragCoord.xy, taa_frame_count * 5.588238) * 2.0 * M_PI;
 		float sr = sin(r), cr = cos(r);
 		disk_rotation = mat2(vec2(cr, -sr), vec2(sr, cr));
 	}
@@ -499,7 +493,7 @@ float get_shadows_spot_pcf (
 
 	mat2 disk_rotation;
 	{
-		float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
+		float r = hash_interleaved_r2(gl_FragCoord.xy, taa_frame_count * 5.588238) * 2.0 * M_PI;
 		float sr = sin(r), cr = cos(r);
 		disk_rotation = mat2(vec2(cr, -sr), vec2(sr, cr));
 	}
@@ -529,7 +523,7 @@ float get_shadows_omni_pcf (
 
 	mat2 disk_rotation;
 	{
-		float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
+		float r = hash_interleaved_r2(gl_FragCoord.xy, taa_frame_count * 5.588238) * 2.0 * M_PI;
 		float sr = sin(r), cr = cos(r);
 		disk_rotation = mat2(vec2(cr, -sr), vec2(sr, cr));
 	}
@@ -666,7 +660,7 @@ void light_process_omni (
 			// Contact-hardening PCSS //
 			mat2 disk_rotation;
 			{
-				float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
+				float r = hash_interleaved_r2(gl_FragCoord.xy, taa_frame_count * 5.588238) * 2.0 * M_PI;
 				float sr = sin(r), cr = cos(r);
 				disk_rotation = mat2(vec2(cr, -sr), vec2(sr, cr));
 			}
@@ -1022,7 +1016,7 @@ void light_process_spot (
 			// Contact-hardening PCSS //
 			mat2 disk_rotation;
 			{
-				float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
+				float r = hash_interleaved_r2(gl_FragCoord.xy, taa_frame_count * 5.588238) * 2.0 * M_PI;
 				float sr = sin(r), cr = cos(r);
 				disk_rotation = mat2(vec2(cr, -sr), vec2(sr, cr));
 			}
