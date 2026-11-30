@@ -402,6 +402,7 @@ void light_compute (
 
 #ifndef SHADOWS_DISABLED
 #include "hash_inc.glsl"
+#include "quad_inc.glsl"
 
 /// Sample directional light shadows with Percentage-Closer filtering.
 float get_shadows_directional_pcf (
@@ -459,6 +460,8 @@ float get_shadows_directional_pcss (
 			}
 		}
 	}
+	blocker_dist = quad_sum(blocker_dist);
+	blocker_count = quad_sum(blocker_count);
 
 	// Penumbra Gather //
 	if (blocker_count > 0.0)
@@ -707,6 +710,8 @@ void light_process_omni (
 					}
 				}
 			}
+			blocker_dist = quad_sum(blocker_dist);
+			blocker_count = quad_sum(blocker_count);
 
 			// Penumbra Gather //
 			if (blocker_count > 0.0)
@@ -760,6 +765,8 @@ void light_process_omni (
 		}
 		shadow = mix(1.0, shadow, light_data.shadow_opacity);
 	}
+	quad_smooth(shadow);  // Apply quad-gradient smoothing.
+
 #endif // !SHADOWS_DISABLED
 
 #ifdef LIGHT_TRANSMITTANCE_USED
@@ -1052,6 +1059,8 @@ void light_process_spot (
 					}
 				}
 			}
+			blocker_dist = quad_sum(blocker_dist);
+			blocker_count = quad_sum(blocker_count);
 
 			// Penumbra Gather //
 			if (blocker_count > 0.0)
@@ -1085,6 +1094,8 @@ void light_process_spot (
 		}
 		shadow = mix(1.0, shadow, light_data.shadow_opacity);
 	}
+	quad_smooth(shadow);  // Apply quad-gradient smoothing.
+
 #endif // !SHADOWS_DISABLED
 
 #ifdef LIGHT_TRANSMITTANCE_USED
@@ -1668,24 +1679,4 @@ void reflection_process(
 			ambient_accum += ambient_out;
 		} break;
 	}
-}
-
-half blur_shadow(half shadow) {
-	return shadow;
-#if 0
-	//disabling for now, will investigate later
-	float interp_shadow = shadow;
-	if (gl_HelperInvocation) {
-		interp_shadow = -4.0; // technically anything below -4 will do but just to make sure
-	}
-
-	uvec2 fc2 = uvec2(gl_FragCoord.xy);
-	interp_shadow -= dFdx(interp_shadow) * (float(fc2.x & 1) - 0.5);
-	interp_shadow -= dFdy(interp_shadow) * (float(fc2.y & 1) - 0.5);
-
-	if (interp_shadow >= 0.0) {
-		shadow = interp_shadow;
-	}
-	return shadow;
-#endif
 }

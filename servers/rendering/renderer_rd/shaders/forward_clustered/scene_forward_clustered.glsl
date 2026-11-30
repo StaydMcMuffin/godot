@@ -2772,7 +2772,8 @@ void fragment_shader(
 					if (sc_use_directional_soft_shadows() && light_data.softshadow_angle > 0.001)
 					{
 						// Contact-hardening PCSS //
-						const uint split_idx = uint(dot(vec3(greaterThan(vec3(depth_z), light_data.shadow_split_offsets.xyz)), vec3(1.0)));
+						uint split_idx = uint(dot(vec3(greaterThan(vec3(depth_z), light_data.shadow_split_offsets.xyz)), vec3(1.0)));
+						split_idx = uint(quad_average(float(split_idx)) + 0.5);  // Use the same cascade index for the entire quad to prevent artifacts from quad communication later.
 
 						vec4 v = vec4(vertex, 1.0);
 						BIAS_FUNC(v, split_idx)
@@ -2804,7 +2805,8 @@ void fragment_shader(
 					else
 					{ 
 						// Standard PCF Shadows //
-						const uint split_idx = uint(dot(vec3(greaterThan(vec3(depth_z), light_data.shadow_split_offsets.xyz)), vec3(1.0)));
+						uint split_idx = uint(dot(vec3(greaterThan(vec3(depth_z), light_data.shadow_split_offsets.xyz)), vec3(1.0)));
+						split_idx = uint(quad_average(float(split_idx)) + 0.5);  // Use the same cascade index for the entire quad to prevent artifacts from quad communication later.
 
 						vec4 v = vec4(vertex, 1.0);
 						BIAS_FUNC(v, split_idx)
@@ -2845,6 +2847,7 @@ void fragment_shader(
 
 #undef BIAS_FUNC
 				}
+				quad_smooth(shadow);  // Apply quad-gradient smoothing.
 
 				if (i < 4)
 					shadow0 |= uint(clamp(shadow * 255.0, 0.0, 255.0)) << (i * 8);
@@ -2902,8 +2905,6 @@ void fragment_shader(
 				shadow = float(shadow1 >> ((i - 4u) * 8u) & 0xFFu) / 255.0;
 			shadow = mix(1.0, shadow, light_data.shadow_opacity);
 #endif // !SHADOWS_DISABLED
-
-			blur_shadow(shadow);
 
 #ifdef DEBUG_DRAW_PSSM_SPLITS
 			vec3 tint = vec3(1.0, 1.0, 0.0);
