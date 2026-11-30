@@ -2786,7 +2786,7 @@ void fragment_shader(
 						shadow = get_shadows_directional_pcss(directional_shadow_atlas, pssm_coord.xyz, tex_scale * light_data.soft_shadow_scale, scene_data.taa_frame_count);
 
 						uint max_blend_split = light_data.shadow_split_offsets[3] > 0.0 ? 2 : 0;  // Final cascade does not blend.
-						if (light_data.blend_splits && depth_z < light_data.shadow_split_offsets[max_blend_split])
+						if (light_data.blend_splits && depth_z > light_data.shadow_split_offsets[split_idx] * 0.9 && depth_z < light_data.shadow_split_offsets[max_blend_split])
 						{
 							vec4 v = vec4(vertex, 1.0);
 							BIAS_FUNC(v, (split_idx+1))
@@ -2817,7 +2817,7 @@ void fragment_shader(
 						shadow = get_shadows_directional_pcf(directional_shadow_atlas, scene_data.directional_shadow_pixel_size * light_data.soft_shadow_scale * blur_factor, pssm_coord, scene_data.taa_frame_count);
 
 						uint max_blend_split = light_data.shadow_split_offsets[3] > 0.0 ? 2 : 0;  // Final cascade does not blend.
-						if (light_data.blend_splits && depth_z < light_data.shadow_split_offsets[max_blend_split])
+						if (light_data.blend_splits && depth_z > light_data.shadow_split_offsets[split_idx] * 0.9 && depth_z < light_data.shadow_split_offsets[max_blend_split])
 						{
 							vec4 v = vec4(vertex, 1.0);
 							BIAS_FUNC(v, (split_idx+1))
