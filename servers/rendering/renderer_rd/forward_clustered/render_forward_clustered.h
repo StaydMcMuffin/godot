@@ -593,8 +593,8 @@ private:
 		} sort;
 
 		// `depth_layer` and `priority` are masked out of the sort key when checked for auto-instancing, as they should only affect draw sorting, not instancing.
-		static constexpr uint64_t inst_mask_1 = 0xFFF0FFFFFFFFFFFFu;
-		static constexpr uint64_t inst_mask_2 = 0xFFFFFFFFFFFFFF00u;
+		static constexpr uint64_t inst_mask_1 = 0xFFFFFFFFFFFF0FFFu;
+		static constexpr uint64_t inst_mask_2 = 0x00FFFFFFFFFFFFFFu;
 		
 		/** Return whether this surface is a repeat of \p p_prev_surface , and as such is a candidate for automatic instancing. */
 		_FORCE_INLINE_
