@@ -18,9 +18,15 @@
 
 float D_GGX (in float NdotH, in float alpha)
 {
+#if 1
+    float x = NdotH * alpha;
+    float k = alpha / ((1.0 - NdotH * NdotH) + x * x);
+    return k * k * (1.0 / M_PI);
+#else
 	float alpha_sqr = alpha * alpha;
 	float denom = NdotH * NdotH * (alpha_sqr - 1.0) + 1.0;
 	return alpha_sqr / (M_PI * denom * denom);
+#endif
 }
 
 
@@ -50,9 +56,17 @@ hvec3 SSS(half NdotL, half transmittance_depth, half transmittance_z, half trans
 #endif
 
 // From Earl Hammon, Jr. "PBR Diffuse Lighting for GGX+Smith Microsurfaces" https://www.gdcvault.com/play/1024478/PBR-Diffuse-Lighting-for-GGX
-half V_GGX(half NdotL, half NdotV, half alpha) {
-	half v = half(0.5) / mix(half(2.0) * NdotL * NdotV, NdotL + NdotV, alpha);
-	return saturateHalf(v);
+float V_Smith_Lite (float NdotL, float NdotV, float alpha)
+{
+	return 0.5 / max(0.000001, mix(2.0 * NdotL * NdotV, NdotL + NdotV, alpha));
+}
+
+float V_Smith (in float afLdotN, in float afNdotV, in float afAlphaSquare)
+{
+	return 0.5 / max(0.000001,
+			afLdotN * sqrt(afAlphaSquare + ((1.0 - afAlphaSquare) * (afNdotV * afNdotV))) +
+			afNdotV * sqrt(afAlphaSquare + ((1.0 - afAlphaSquare) * (afLdotN * afLdotN)))
+	);
 }
 
 half D_GGX_anisotropic(half cos_theta_m, half alpha_x, half alpha_y, half cos_phi, half sin_phi) {
@@ -63,7 +77,7 @@ half D_GGX_anisotropic(half cos_theta_m, half alpha_x, half alpha_y, half cos_ph
 	return alpha2 * w2 * w2 * half(1.0 / M_PI);
 }
 
-half V_GGX_anisotropic(half alpha_x, half alpha_y, half TdotV, half TdotL, half BdotV, half BdotL, half NdotV, half NdotL) {
+half V_Smith_anisotropic(half alpha_x, half alpha_y, half TdotV, half TdotL, half BdotV, half BdotL, half NdotV, half NdotL) {
 	half Lambda_V = NdotL * length(hvec3(alpha_x * TdotV, alpha_y * BdotV, NdotV));
 	half Lambda_L = NdotV * length(hvec3(alpha_x * TdotL, alpha_y * BdotL, NdotL));
 	half v = half(0.5) / (Lambda_V + Lambda_L);
@@ -168,9 +182,28 @@ float length2 (in vec3 v)	{ return dot(v, v); }
 float length2 (in vec4 v)	{ return dot(v, v); }
 
 
+/// Return a vector pointing to the closest point on a sphere, ie. its "representative point".
+/// TODO: This formulation seems to have precision issues, should try others.
+vec3 get_representative_dir (in vec3 ray_dir, in vec3 to_light_center, in float solid_angle)
+{
+	vec3 center_to_ray = -to_light_center + ray_dir * max(0.001, dot(to_light_center, ray_dir));
+	vec3 closest_point = to_light_center + center_to_ray * clamp(solid_angle * inversesqrt(dot(center_to_ray, center_to_ray)), 0.0, 1.0);
+	return normalize(closest_point);
+}
+
+/// Return a vector pointing to the closest point on a sphere, ie. its "representative point".
+/// This is a modified form that handles cases where `ray_dir` is facing away from the light's center, at a slight cost to accuracy.
+vec3 get_representative_dir_spherical (in vec3 ray_dir, in vec3 to_light_center, in float solid_angle)
+{
+	vec3 center_to_ray = -to_light_center + ray_dir * sqr(dot(to_light_center, ray_dir) * 0.49 + 0.51);
+	vec3 closest_point = to_light_center + center_to_ray * clamp(solid_angle * inversesqrt(dot(center_to_ray, center_to_ray)), 0.0, 1.0);
+	return normalize(closest_point);
+}
+
+
 void light_compute (
-		vec3 N, vec3 L, vec3 V, float W,
-		vec3 light_color, bool is_directional, half attenuation,
+		vec3 N, vec3 gN, vec3 L, vec3 V, float W,
+		vec3 light_color, bool is_directional, float diffuse_attenuation, float specular_attenuation,
 		vec3 f0, float f90, float roughness, half specular_amount,
 #if defined(LIGHT_CODE_USED) || defined(LIGHT_RIM_USED)
 		vec3 albedo,
@@ -190,7 +223,7 @@ void light_compute (
 		half rim, half rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-		half clearcoat, half clearcoat_roughness, hvec3 gN,
+		half clearcoat, half clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 		hvec3 T, hvec3 B, half anisotropy,
@@ -245,7 +278,7 @@ void light_compute (
 	vec3 GD_view = vec3(V);
 	float GD_specular_amount = specular_amount;
 	vec3 GD_light_color = vec3(light_color);
-	float GD_attenuation = attenuation;
+	float GD_attenuation = diffuse_attenuation;
 	vec3 GD_diffuse_light = vec3(0.0);
 	vec3 GD_specular_light = vec3(0.0);
 	bool is_area = false;
@@ -267,23 +300,20 @@ void light_compute (
 	alpha = GD_alpha;
 	diffuse_accum += GD_diffuse_light;
 	specular_accum += GD_specular_light;
+
 #else  // LIGHT_CODE_USED
+
 	vec3 diffuse_light = vec3(0.0);
 #ifndef SPECULAR_DISABLED
 	vec3 specular_light = vec3(0.0);
 #endif // SPECULAR_DISABLED
 
-	float cos_W = 0.0; float cos_W_norm = 1.0; float W_norm = 1.0;
-	if (W > 0.0)
-	{
-		cos_W = max(0.0, 1.0 - inversesqrt(1.0 + W * W));
-		//cos_W = max(0.0, W * inversesqrt(1.0 + W * W));
-		cos_W_norm = 1.0 / (1.0 + cos_W);
-		W_norm = 1.0 / (1.0 + W);
-	}
-
-	float NdotL = clamp((W + dot(N, L)) * W_norm, -1.0, 1.0);
+	float NdotL = clamp(dot(N, L), -1.0, 1.0);
 	float cNdotV = clamp(dot(N, V), MIN_NDOTV, 1.0);
+
+	vec3 H = vec3(0.0);
+	float cVdotH = 1.0;
+	float cVdotH5 = 1.0;
 
 #ifdef LIGHT_TRANSMITTANCE_USED
 #ifdef SSS_MODE_SKIN
@@ -300,69 +330,104 @@ void light_compute (
 #endif // LIGHT_RIM_USED
 
 	// Short-circuit the attenuation branch on directional lights.
-	if (is_directional || attenuation > HALF_FLT_MIN)
+	if (is_directional || diffuse_attenuation > HALF_FLT_MIN)
 	{
-		half cNdotL = max(0.0, NdotL);
+		float cNdotL = max(0.0, NdotL);
 #if defined(DIFFUSE_BURLEY) || defined(SPECULAR_SCHLICK_GGX) || defined(LIGHT_CLEARCOAT_USED)
-		hvec3 H = normalize(V + L);
-		half cLdotH = clamp((cos_W + dot(L, H)) * cos_W_norm, 0.0, 1.0);
-		half cLdotH5 = SchlickFresnel(cLdotH);
+		H = normalize(V + L);
+		cVdotH = clamp(dot(V, H), 0.0, 1.0);
+		cVdotH5 = SchlickFresnel(cVdotH);
 #endif // DIFFUSE_BURLEY || SPECULAR_SCHLICK_GGX || LIGHT_CLEARCOAT_USED
 
 		float cc_attenuation = 1.0;
 #if defined(LIGHT_CLEARCOAT_USED) && !defined(SPECULAR_DISABLED)
 		// Clearcoat ignores normal_map, use vertex normal instead
-		float ccNdotL = clamp((W + dot(gN, L)) * W_norm, 0.0, 1.0);
-		float ccNdotH = clamp((W + dot(gN, H)) * W_norm, MIN_NDOTH, 1.0);
+		float ccNdotL = clamp(dot(gN, L), 0.0, 1.0);
+		float ccNdotH = clamp(dot(gN, H), MIN_NDOTH, 1.0);
 
 		float ccD = D_GGX(ccNdotH, clearcoat_roughness);
-		float ccV = V_Kelemen(cLdotH);
-		float ccF = mix(0.04, 1.0, cLdotH5) * clearcoat;
+		float ccV = V_Kelemen(cVdotH);
+		float ccF = mix(0.04, 1.0, cVdotH5) * clearcoat;
 		cc_attenuation = 1.0 - ccF;
 		float cc_specular = ccD * ccV * ccF * ccNdotL;
-		specular_light += cc_specular * light_color * attenuation * specular_amount;
+		specular_light += cc_specular * light_color * specular_attenuation * specular_amount;
 #endif // LIGHT_CLEARCOAT_USED && !SPECULAR_DISABLED
 
 		// Diffuse //
 		{
+			float diffuse = 1.0;
+			if (W > 0.0)
+			{
+				// Get diffuse Representative Point vector.
+				vec3 dL = get_representative_dir_spherical(N, L, W);
+				H = normalize(V + dL);
+
+				NdotL = clamp(dot(N, dL), -1.0, 1.0);
+				cNdotL = max(0.0, NdotL);
+				cVdotH = clamp(dot(V, H), 0.0, 1.0);
+
+				// Solid angle horizon term, accounts for parts of the light's surface that cannot illuminate the current shading point.
+				float gNdotL = clamp(dot(gN, dL), 0.0, 1.0);
+				diffuse *= gNdotL / max(gNdotL, cNdotL + min(1.0, W*W));
+			}
 #if defined(DIFFUSE_LAMBERT_WRAP)
 			// Energy conserving lambert wrap shader.
 			// https://web.archive.org/web/20210228210901/http://blog.stevemcauley.com/2011/12/03/energy-conserving-wrapped-diffuse/
 			half op_roughness = half(1.0) + roughness;
-			half diffuse = max(half(0.0), (NdotL + roughness) / (op_roughness * op_roughness));
+			diffuse *= max(half(0.0), (NdotL + roughness) / (op_roughness * op_roughness));
 #elif defined(DIFFUSE_TOON)
-			half diffuse = smoothstep(-roughness, max(roughness, 0.01), NdotL);
+			diffuse = smoothstep(-roughness, max(roughness, 0.01), NdotL);
 #elif defined(DIFFUSE_BURLEY)
-			half FD90_minus_1 = 2.0 * cLdotH * cLdotH * roughness - 0.5;
+			half FD90_minus_1 = 2.0 * cVdotH * cVdotH * roughness - 0.5;
 			half FdV = 1.0 + FD90_minus_1 * SchlickFresnel(cNdotV);
 			half FdL = 1.0 + FD90_minus_1 * SchlickFresnel(cNdotL);
-			half diffuse = cNdotL * FdV * FdL;
+			diffuse *= cNdotL * FdV * FdL;
 #else  // DIFFUSE_LAMBERT
-			half diffuse = cNdotL;
-			//float buh = exp2(max(0.0, W * inversesqrt(1.0 + W * W)));
-			//half diffuse = pow(cNdotL, buh) * ((buh + 1.0) / 2.0);
+			diffuse *= cNdotL;
 #endif // DIFFUSE_MODE
-			diffuse_light += light_color * diffuse * attenuation * cc_attenuation * (1.0 / M_PI);
+			diffuse_light += light_color * diffuse * diffuse_attenuation * cc_attenuation * (1.0 / M_PI);
 
 #ifdef LIGHT_BACKLIGHT_USED
-			diffuse_light += light_color * (1.0 - diffuse) * backlight * attenuation * cc_attenuation * (1.0 / M_PI);
+			diffuse_light += light_color * (1.0 - cNdotL) * backlight * diffuse_attenuation * cc_attenuation * (1.0 / M_PI);
 #endif // LIGHT_BACKLIGHT_USED
 		}
 
-#ifndef SPECULAR_DISABLED
 		// Specular //
+#ifndef SPECULAR_DISABLED
 		if (f90 > 0.0)
 		{
+			if (W > 0.0)
+			{
+				// Get specular Representative Point vector.
+				vec3 R = reflect(-V, N);
+				L = get_representative_dir(R, L, W);
+				H = normalize(V + L);
+				
+				// Area specular normalization term.
+				// This is separate from normalizing the light's total energy, and must always be used.
+				float alpha_ggx = roughness * roughness;
+				float alpha_prime = alpha_ggx + min(1.0, W) * 0.333;
+				specular_amount *= sqr(alpha_ggx / alpha_prime);
+				//float alpha_sqr_ggx = alpha_ggx * alpha_ggx;
+				//specular_amount *= alpha_sqr_ggx / (alpha_sqr_ggx + min(1.0, W*W) * 0.25);
+				
+				NdotL = clamp(dot(N, L), -1.0, 1.0);
+				cNdotL = max(0.0, NdotL);
+				cVdotH = clamp(dot(V, H), 0.0, 1.0);
+				cVdotH5 = SchlickFresnel(cVdotH);
+
+				// Solid angle horizon term, accounts for parts of the light's surface that cannot illuminate the current shading point.
+				float gNdotL = clamp(dot(gN, L), 0.0, 1.0);
+				specular_amount *= gNdotL / max(gNdotL, cNdotL + min(1.0, W*W));
+			}
 #ifdef SPECULAR_TOON
-			hvec3 R = normalize(-reflect(L, N));
-			half RdotV = (W + dot(R, V)) * W_norm;
+			hvec3 R = reflect(L, N);
+			half RdotV = dot(-R, V);
 			half mid = 1.0 - roughness; mid *= mid;
 			half intensity = smoothstep(mid - roughness * half(0.5), mid + roughness * half(0.5), RdotV) * mid;
-			diffuse_light += light_color * intensity * attenuation * specular_amount;  // Toon shading writes to diffuse_accum, so specularity is affected by diffuse color.
+			diffuse_light += light_color * intensity * diffuse_attenuation * specular_amount;  // Toon shading writes to diffuse_accum, so specularity is affected by diffuse color.
 #else  // SPECULAR_SCHLICK_GGX
-			// GGX
-			float cNdotH = clamp((W + dot(N, H)) * W_norm, MIN_NDOTH, 1.0);
-			//float cNdotH = clamp(sin(clamp(W + asin(dot(N, H)), -1.5707, 1.5707)), MIN_NDOTH, 1.0);
+			float cNdotH = clamp(dot(N, H), MIN_NDOTH, 1.0);
 			float alpha_ggx = roughness * roughness;
 
 #ifdef LIGHT_ANISOTROPY_USED
@@ -378,14 +443,16 @@ void light_compute (
 			half XdotH = dot(T, H);
 			half YdotH = dot(B, H);
 			half D = D_GGX_anisotropic(cNdotH, ax, ay, XdotH, YdotH);
-			half V = V_GGX_anisotropic(ax, ay, dot(T, V), dot(T, L), dot(B, V), dot(B, L), cNdotV, cNdotL);
+			half V = V_Smith_anisotropic(ax, ay, dot(T, V), dot(T, L), dot(B, V), dot(B, L), cNdotV, cNdotL);
 #else  // LIGHT_ANISOTROPY_USED
 			float D = D_GGX(cNdotH, alpha_ggx);
-			float V = V_GGX(cNdotL, cNdotV, alpha_ggx);
+			float V = V_Smith_Lite(cNdotL, cNdotV, alpha_ggx);
+			//float V = V_Smith(cNdotL, cNdotV, alpha_ggx * alpha_ggx);
+			//float V = 0.25 / max(cNdotL * cNdotV, 0.0001);
 #endif // LIGHT_ANISOTROPY_USED
-			hvec3 F = f0 + (f90 - f0) * cLdotH5;
+			hvec3 F = f0 + (f90 - f0) * cVdotH5;
 			hvec3 specular = energy_compensation * cNdotL * D * F * V;
-			specular_light += light_color * specular * attenuation * cc_attenuation * specular_amount;
+			specular_light += light_color * specular * specular_attenuation * cc_attenuation * specular_amount;
 #endif // SPECULAR_MODE
 		}
 		specular_accum += specular_light * direct_ao;
@@ -393,7 +460,7 @@ void light_compute (
 		diffuse_accum += diffuse_light * direct_ao;
 
 #ifdef USE_SHADOW_TO_OPACITY
-		alpha = min(alpha, clamp(half(1.0 - attenuation), half(0.0), half(1.0)));
+		alpha = min(alpha, clamp(half(1.0 - diffuse_attenuation), half(0.0), half(1.0)));
 #endif // USE_SHADOW_TO_OPACITY
 	}
 #endif // LIGHT_CODE_USED
@@ -570,32 +637,42 @@ float get_omni_attenuation (float distance, float inv_range, float decay)
 	return half(nd * pow(max(distance, 0.0001), -decay));
 }
 
-
-float get_distance_attenuation (
-		in float distance, in float inv_range, in float area, in float decay)
+/// Calculate attenuation factor for diffuse and specular components, with spherical area light handling.
+void get_distance_attenuation (
+		in float distance, in float inv_range, in float area, in float decay,
+		out float diffuse_attenuation, out float specular_attenuation)
 {
 	float linear_distance = clamp(distance * inv_range, 0.0, 1.0);
 	float falloff = sqr(1.0 - sqr(sqr(linear_distance)));  // Frostbite range falloff.
 	
-	float distance2 = distance * distance; float area2 = area * area;
+	if (area < 0.001)
+		diffuse_attenuation = specular_attenuation = pow(distance, -decay) * falloff;
+	else
+	{
+		float distance2 = distance * distance; float area2 = area * area;
 #if 1
-	// Common ad-hoc sphere light attenuation, with power curve.
-	// NOTE: This formula is normally energy-conserving, but to support `decay` power we scale the result back up
-	//       then re-apply normalization by scaling `energy` on the CPU side.
-	float attenuation = pow((1.0 + area2 * 0.5) / (distance2 + area2 * 0.5), decay * 0.5);
+		// Common ad-hoc sphere light attenuation, with power curve.
+		// NOTE: This formula is normally energy-conserving, but to support `decay` power we scale the result back up
+		//       then re-apply normalization by scaling `energy` on the CPU side.
+		float attenuation2 = (1.0 + area2 * 0.5) / (distance2 + area2 * 0.5);
 #else
-	// From "Point Light Attenuation Without Singularity" by Cem Yuksel
-	// ( http://www.cemyuksel.com/research/pointlightattenuation/pointlightattenuation.pdf )
-	float attenuation = (1.0 + area2)  / (distance2 + area2 + distance * sqrt(distance2 + area2));
-	attenuation = pow(attenuation, decay * 0.5);
+		// From "Point Light Attenuation Without Singularity" by Cem Yuksel
+		// ( http://www.cemyuksel.com/research/pointlightattenuation/pointlightattenuation.pdf )
+		float attenuation2 = (1.0 + area2) / (distance2 + area2 + distance * sqrt(distance2 + area2));
 #endif
+		diffuse_attenuation = specular_attenuation = pow(attenuation2, decay * 0.5) * falloff;
 
-	return attenuation * falloff;
+		// Experimental specular correction term. Reflected light may need to attenuate starting at the sphere surface to look correct,
+		// so this factors out the `1.0 / (distance2 + area2)` and replaces it with `1.0 / sqr((distance - area) + 1.0)`
+		// while leaving the `decay` power modification intact.
+		//float sphere_distance = max(0.0001, distance - area);
+		//specular_attenuation /= sqr(sphere_distance + 1.0) * attenuation2;
+	}
 }
 
 
 void light_process_omni (
-		uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal,
+		uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 vertex_normal,
 		vec3 vertex_ddx, vec3 vertex_ddy,
 		vec3 f0, float f90, half roughness,
 		float taa_frame_count,
@@ -617,7 +694,7 @@ void light_process_omni (
 		half rim, half rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-		half clearcoat, half clearcoat_roughness, hvec3 vertex_normal,
+		half clearcoat, half clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 		hvec3 tangent, hvec3 bitangent, half anisotropy,
@@ -637,14 +714,17 @@ void light_process_omni (
 		return;  // Outside of influence radius, clip.
 
 	// Get spherical distance attenuation.
-	float area_radius = max(0.001, light_data.size);
-	float omni_attenuation = get_distance_attenuation(light_len, light_data.inv_radius, area_radius, light_data.attenuation);
+	float area_radius = light_data.size;
+	float diffuse_attenuation, specular_attenuation;
+	get_distance_attenuation(
+			light_len, light_data.inv_radius, area_radius, light_data.attenuation,
+			diffuse_attenuation, specular_attenuation);
 	area_radius *= light_len_rcp;
 
 	// Omni Light Shadows //
 	float shadow = 1.0;
 #ifndef SHADOWS_DISABLED
-	if (omni_attenuation > HALF_FLT_MIN && light_data.shadow_opacity > 0.001)
+	if (light_data.shadow_opacity > 0.001)
 	{
 		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
 		vec4 base_uv_rect = light_data.atlas_rect + vec4(texel_size, texel_size * -2.0);
@@ -771,7 +851,7 @@ void light_process_omni (
 
 #ifdef LIGHT_TRANSMITTANCE_USED
 	half transmittance_z = transmittance_depth; //no transmittance by default
-	transmittance_color.a *= omni_attenuation;
+	transmittance_color.a *= diffuse_attenuation;
 #ifndef SHADOWS_DISABLED
 	if (light_data.shadow_opacity > 0.001) {
 		// Redo shadowmapping, but shrink the model a bit to avoid artifacts.
@@ -863,8 +943,8 @@ void light_process_omni (
 	}
 
 	light_compute(
-			normal, light_dir, eye_vec, area_radius,
-			color, false, omni_attenuation * shadow,
+			normal, vertex_normal, light_dir, eye_vec, area_radius,
+			color, false, diffuse_attenuation * shadow, specular_attenuation,
 			f0, f90, roughness, light_data.specular_amount,
 #if defined(LIGHT_CODE_USED) || defined(LIGHT_RIM_USED)
 			albedo,
@@ -881,10 +961,10 @@ void light_process_omni (
 			transmittance_boost, transmittance_z,
 #endif // LIGHT_TRANSMITTANCE_USED
 #ifdef LIGHT_RIM_USED
-			rim * omni_attenuation, rim_tint,
+			rim * diffuse_attenuation, rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-			clearcoat, clearcoat_roughness, vertex_normal,
+			clearcoat, clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 			tangent, bitangent, anisotropy,
@@ -895,7 +975,7 @@ void light_process_omni (
 
 
 void light_process_spot (
-		uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal,
+		uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 vertex_normal,
 		vec3 vertex_ddx, vec3 vertex_ddy,
 		vec3 f0, float f90, half roughness,
 		float taa_frame_count,
@@ -917,7 +997,7 @@ void light_process_spot (
 		half rim, half rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-		half clearcoat, half clearcoat_roughness, hvec3 vertex_normal,
+		half clearcoat, half clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 		hvec3 tangent, hvec3 bitangent, half anisotropy,
@@ -941,15 +1021,18 @@ void light_process_spot (
 	light_dir *= light_len_rcp; light_len *= light_len_rcp;
 
 	// Spherical distance attenuation.
-	float area_radius = max(0.001, light_data.size);
-	float spot_attenuation = get_distance_attenuation(light_len, light_data.inv_radius, area_radius, light_data.attenuation);
+	float area_radius = light_data.size;
+	float diffuse_attenuation, specular_attenuation;
+	get_distance_attenuation(
+			light_len, light_data.inv_radius, area_radius, light_data.attenuation,
+			diffuse_attenuation, specular_attenuation);
 	area_radius *= light_len_rcp;
 
 	// Smoothly fade attenuation to 0 at near_clip over a distance of near_clip*2
 	float clip_fade = 1.0 - clamp(((abs(light_vertex.w) * light_data.near_clip_rcp) - 1.0) * 0.5, 0.0, 1.0);
 	clip_fade *= clip_fade; clip_fade *= clip_fade;
 	clip_fade = 1.0 - clip_fade; clip_fade *= clip_fade;
-	spot_attenuation *= clip_fade;
+	diffuse_attenuation *= clip_fade; specular_attenuation *= clip_fade;
 
 	// Projector Texture //
 	vec3 color = light_data.color;
@@ -996,14 +1079,14 @@ void light_process_spot (
 	{
 		// Smooth cone falloff, provides adjustable sharpness while preventing discontinuities.
 		float spot = min(1.0, length2(light_vertex.xy * vec2(2.0) - vec2(1.0)));
-		spot = 1.0 - pow(spot, light_data.cone_attenuation);
-		spot_attenuation *= spot * spot;
+		spot = sqr(1.0 - pow(spot, light_data.cone_attenuation));
+		diffuse_attenuation *= spot; specular_attenuation *= spot;
 	}
 
 	// Spot Light Shadows //
 	float shadow = 1.0;
 #ifndef SHADOWS_DISABLED
-	if (spot_attenuation > HALF_FLT_MIN && light_data.shadow_opacity > 0.001)
+	if (diffuse_attenuation > HALF_FLT_MIN && light_data.shadow_opacity > 0.001)
 	{
 		vec3 normal_bias = normal * (light_len * light_data.shadow_normal_bias * (1.0 - abs(dot(normal, light_dir))));
 		vec4 v = vec4(vertex + normal_bias, 1.0);
@@ -1100,7 +1183,7 @@ void light_process_spot (
 
 #ifdef LIGHT_TRANSMITTANCE_USED
 	half transmittance_z = transmittance_depth;
-	transmittance_color.a *= spot_attenuation;
+	transmittance_color.a *= diffuse_attenuation;
 #ifndef SHADOWS_DISABLED
 	if (light_data.shadow_opacity > 0.001) {
 		vec4 splane = (light_data.light_matrix * vec4(vertex - vec3(normal) * light_data.transmittance_bias, 1.0));
@@ -1122,8 +1205,8 @@ void light_process_spot (
 #endif // LIGHT_TRANSMITTANCE_USED
 
 	light_compute(
-			normal, light_dir, eye_vec, area_radius,
-			color, false, spot_attenuation * shadow,
+			normal, vertex_normal, light_dir, eye_vec, area_radius,
+			color, false, diffuse_attenuation * shadow, specular_attenuation,
 			f0, f90, roughness, light_data.specular_amount,
 #if defined(LIGHT_CODE_USED) || defined(LIGHT_RIM_USED)
 			albedo,
@@ -1140,10 +1223,10 @@ void light_process_spot (
 			transmittance_boost, transmittance_z,
 #endif // LIGHT_TRANSMITTANCE_USED
 #ifdef LIGHT_RIM_USED
-			rim * spot_attenuation, rim_tint,
+			rim * diffuse_attenuation, rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-			clearcoat, clearcoat_roughness, vertex_normal,
+			clearcoat, clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 			tangent, bitangent, anisotropy,

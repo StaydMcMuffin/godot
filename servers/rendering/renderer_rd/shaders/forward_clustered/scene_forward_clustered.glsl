@@ -2919,13 +2919,13 @@ void fragment_shader(
 #endif // DEBUG_DRAW_PSSM_SPLITS
 
 			light_compute(
-					normal, light_data.direction, view, light_data.size,
+					normal, geo_normal, light_data.direction, view, light_data.size,
 #ifndef DEBUG_DRAW_PSSM_SPLITS
 					light_data.color * light_data.energy,
 #else
 					light_data.color * light_data.energy * tint,
 #endif // !DEBUG_DRAW_PSSM_SPLITS
-					true, shadow, f0, f90, roughness, light_data.specular,
+					true, shadow, shadow, f0, f90, roughness, light_data.specular,
 #if defined(LIGHT_CODE_USED) || defined(LIGHT_RIM_USED)
 					albedo,
 #endif // LIGHT_CODE_USED || LIGHT_RIM_USED
@@ -2944,7 +2944,7 @@ void fragment_shader(
 					rim, rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-					clearcoat, clearcoat_roughness, geo_normal,
+					clearcoat, clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 					aniso_tangent, aniso_bitangent, anisotropy,
@@ -2991,7 +2991,7 @@ void fragment_shader(
 					continue;  // Statically baked light and object uses lightmap, skip.
 
 				light_process_omni(
-						light_index, vertex, view, normal, vertex_ddx, vertex_ddy,
+						light_index, vertex, view, normal, geo_normal, vertex_ddx, vertex_ddy,
 						f0, f90, roughness, scene_data.taa_frame_count,
 #if defined(LIGHT_CODE_USED) || defined(LIGHT_RIM_USED)
 						albedo,
@@ -3010,7 +3010,7 @@ void fragment_shader(
 						rim, rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-						clearcoat, clearcoat_roughness, geo_normal,
+						clearcoat, clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 						aniso_tangent, aniso_bitangent, anisotropy,
@@ -3054,7 +3054,7 @@ void fragment_shader(
 					continue;  // Statically baked light and object uses lightmap, skip.
 
 				light_process_spot(
-						light_index, vertex, view, normal, vertex_ddx, vertex_ddy,
+						light_index, vertex, view, normal, geo_normal, vertex_ddx, vertex_ddy,
 						f0, f90, roughness, scene_data.taa_frame_count,
 #if defined(LIGHT_CODE_USED) || defined(LIGHT_RIM_USED)
 						albedo,
@@ -3073,7 +3073,7 @@ void fragment_shader(
 						rim, rim_tint,
 #endif // LIGHT_RIM_USED
 #ifdef LIGHT_CLEARCOAT_USED
-						clearcoat, clearcoat_roughness, geo_normal,
+						clearcoat, clearcoat_roughness,
 #endif // LIGHT_CLEARCOAT_USED
 #ifdef LIGHT_ANISOTROPY_USED
 						aniso_tangent, aniso_bitangent, anisotropy,
