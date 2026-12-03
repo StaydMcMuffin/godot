@@ -1,4 +1,4 @@
-name: 🔗 GHA
+name: GHA
 on: [push, pull_request, merge_group, workflow_dispatch]
 
 concurrency:
@@ -10,7 +10,7 @@ jobs:
 
   static-checks:
     if: ${{ !vars.DISABLE_GODOT_CI || github.run_attempt > 1 || github.event_name == 'workflow_dispatch' }}
-    name: 📊 Static checks
+    name: Static checks
     uses: ./.github/workflows/static_checks.yml
 
   # Second stage: Run all the builds and some of the tests.
@@ -30,24 +30,24 @@ jobs:
   #  uses: ./.github/workflows/ios_builds.yml
 
   linux-build:
-    name: 🐧 Linux
+    name: Linux
     needs: static-checks
     if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
     uses: ./.github/workflows/linux_builds.yml
-    with:
-      changed-files: ${{ needs.static-checks.outputs.changed-files }}
+    #with:
+    #  changed-files: ${{ needs.static-checks.outputs.changed-files }}
 
-  #macos-build:
-  #  name: 🍎 macOS
-  #  needs: static-checks
-  #  if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
-  #  uses: ./.github/workflows/macos_builds.yml
+  macos-build:
+    name: macOS
+    needs: static-checks
+    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    uses: ./.github/workflows/macos_builds.yml
 
-  #windows-build:
-  #  name: 🏁 Windows
-  #  needs: static-checks
-  #  if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
-  #  uses: ./.github/workflows/windows_builds.yml
+  windows-build:
+    name: Windows
+    needs: static-checks
+    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    uses: ./.github/workflows/windows_builds.yml
 
   #web-build:
   #  name: 🌐 Web

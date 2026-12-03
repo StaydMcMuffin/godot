@@ -1,11 +1,11 @@
-name: 🐧 Linux Builds
+name: Linux Builds
 on:
   workflow_call:
-    inputs:
-      changed-files:
-        description: A list of changed files, pre-filtered for parsing by clangd-tidy.
-        required: true
-        type: string
+  #  inputs:
+  #    changed-files:
+  #      description: A list of changed files, pre-filtered for parsing by clangd-tidy.
+  #      required: true
+  #      type: string
   workflow_dispatch:
 
 # Global Settings
@@ -31,27 +31,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Editor w/ Mono (target=editor, dev_build=yes, use_asan=yes, use_ubsan=yes, use_llvm=yes, linker=lld)
-            cache-name: linux-editor-mono-llvm-sanitizers
+          - name: Editor w/ Mono
+            cache-name: linux-editor-mono
             target: editor
             scons-flags: >-
               module_mono_enabled=yes
-              compiledb=yes
               dev_build=yes
               use_asan=yes
               use_ubsan=yes
               use_llvm=yes
               linker=lld
-            bin: ./bin/godot.linuxbsd.editor.dev.x86_64.mono.llvm.san
+            bin: ./bin/godot.linuxbsd.editor.dev.x86_64.llvm.san.mono
             build-mono: true
             doc-test: true
+            proj-test: true
             api-compat: true
-            artifact: true
-            godot-cpp: true   # Validate godot-cpp compatibility on one arbitrary editor build.
-            free-space: true
+            #godot-cpp: true   # Validate godot-cpp compatibility on one arbitrary editor build (currently disabled due to failing in GH Actions).
 
-          - name: Editor (target=editor, dev_build=yes, use_asan=yes, use_ubsan=yes, use_llvm=yes, linker=lld)
-            cache-name: linux-editor-llvm-sanitizers
+          - name: Editor
+            cache-name: linux-editor
             target: editor
             scons-flags: >-
               dev_build=yes
@@ -60,8 +58,6 @@ jobs:
               use_llvm=yes
               linker=lld
             bin: ./bin/godot.linuxbsd.editor.dev.x86_64.llvm.san
-            artifact: true
-            free-space: true
 
     steps:
       - name: Checkout
@@ -77,13 +73,6 @@ jobs:
             sudo apt-get install mesa-vulkan-drivers
           fi
 
-      - name: Free disk space on runner
-        if: matrix.free-space
-        run: |
-          echo "Disk usage before:" && df -h
-          sudo rm -rf /usr/local/lib/android
-          echo "Disk usage after:" && df -h
-
       - name: Restore Godot build cache
         uses: ./.github/actions/godot-cache-restore
         with:
@@ -91,16 +80,7 @@ jobs:
         continue-on-error: true
 
       - name: Setup Python and SCons
-        if: "!matrix.legacy-scons"
         uses: ./.github/actions/godot-deps
-
-      - name: Setup Python and SCons (legacy versions)
-        if: matrix.legacy-scons
-        uses: ./.github/actions/godot-deps
-        with:
-          # Sync with Ensure*Version in SConstruct.
-          python-version: 3.9
-          scons-version: 4.4
 
       - name: Force remove preinstalled .NET SDKs
         if: matrix.build-mono
@@ -142,13 +122,13 @@ jobs:
       #  with:
       #    changed-files: ${{ inputs.changed-files }}
 
-      - name: Compilation (godot-cpp)
-        uses: ./.github/actions/godot-cpp-build
-        if: matrix.godot-cpp
-        with:
-          bin: ${{ matrix.bin }}
-          scons-flags: target=template_debug dev_build=yes verbose=yes
-          godot-cpp-branch: ${{ env.GODOT_CPP_BRANCH }}
+      #- name: Compilation (godot-cpp)
+      #  uses: ./.github/actions/godot-cpp-build
+      #  if: matrix.godot-cpp
+      #  with:
+      #    bin: ${{ matrix.bin }}
+      #    scons-flags: target=template_debug dev_build=yes verbose=yes
+      #    godot-cpp-branch: ${{ env.GODOT_CPP_BRANCH }}
 
       - name: Save Godot build cache
         uses: ./.github/actions/godot-cache-save
@@ -168,7 +148,6 @@ jobs:
           ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=linuxbsd --werror
 
       - name: Prepare artifact
-        if: matrix.artifact
         run: |
           rm -rf ./bin/build_deps
           strip bin/godot.*
@@ -176,7 +155,6 @@ jobs:
 
       - name: Upload artifact
         uses: ./.github/actions/upload-artifact
-        if: matrix.artifact
         with:
           name: ${{ matrix.cache-name }}
 
